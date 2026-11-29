@@ -345,7 +345,9 @@ def function_name(session, entry: Optional[int]) -> str:
             return f"{entry:#x}"
         off = entry - module.start
         return module.name if off == 0 else f"{module.name}+{off:#x}"
-    return ida_funcs.get_func_name(ea) or f"sub_{ea:X}"
+    from .names import short_name
+
+    return short_name(ea) or f"sub_{ea:X}"
 
 
 def get_call_model(session, build: bool = True) -> Optional[CallModel]:

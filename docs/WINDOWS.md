@@ -213,7 +213,7 @@ few before / after it are colored (the trail).
 | **Trace** | the cursor (type a step number), where it is in the trace, the memory the current instruction reads / writes | step buttons: back / forward, **step over** and **step out** (also backward); click a memory event to show it |
 | **Timeline** | the thin bar at the right edge: the whole trace, by module | click / drag to move in time |
 | **Registers** | values at the cursor; the ones the instruction changed are marked; pointers to code or traced memory are marked | pin registers on top; previous / next change; right-click → **Follow in Memory** |
-| **Memory 1, 2...** | memory as it was at the cursor (`??` = never seen by the trace until now) | **Go to address...**, select bytes → **Break on reads / writes / accesses**, then **Go to first / previous / next / final** access: *who wrote this?*; **Search...** (text, bytes, regex); **New Memory view** in Frinet → View |
+| **Memory 1, 2...** | memory as it was at the cursor (`??` = never seen by the trace until now); **follows the bytes the current instruction writes or reads** (this fork; untick *Follow memory accesses* in its right-click menu to keep an address in view) | **Go to address...**, select bytes → **Break on reads / writes / accesses**, then **Go to first / previous / next / final** access: *who wrote this?*; **Search...** (text, bytes, regex); **New Memory view** in Frinet → View |
 | **Call tree** | the calls, from the trace and IDA's knowledge of the code | **Build call tree** (once); click a call to go to it; fold / unfold |
 | **Story** (this fork) | what the traced function did, in words | every *step N* is a link: click it to go there; function names jump in IDA; **Save as...** Markdown / HTML |
 | **Call graph** (this fork) | **flame chart**: one bar per call over time; **call graph**: who calls whom, how often | wheel: zoom, drag: pan, click: go to that time, double-click a bar: go to that call; click a function box: its **next** call |
@@ -265,7 +265,7 @@ needed). For the Notepad example it reads, for instance:
 | `Entering function` never appears | the function did not run (do the action), or the offset is wrong (step 2) |
 | The trace stops after `Got exception` | section 4: `-t`, a smaller function, not one with a dialog |
 | The IDA view does not follow the trace | the IDB is not the build that was traced, or IDA asked for the module and none was picked: reopen the trace and pick the module of the IDB |
-| Memory shows only `??` | the view is on an address the trace never saw: use the Trace window's memory events, **Follow in Memory** from a register, or **Go to address...** |
+| Memory shows only `??` / does not move | *Follow memory accesses* is off in that view (right-click), or the instruction at the cursor does not touch memory; otherwise the view is on an address the trace never saw: **Follow in Memory** from a register, or **Go to address...** |
 | Call tree: *Stopped on the span limit* | more than 16 million calls: trace less (section 4) |
 | Story: *string at ..., not in trace* | written by untraced code (`-t`): the pointer is right, the bytes are unknown |
 

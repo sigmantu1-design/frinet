@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import os
+import re
 import time
 import typing
 
@@ -48,6 +49,12 @@ class TraceApplication(ConsoleApplication):
         self.traced_modules: list[str] | None = None
         self.start_spec: str = ""
         self.multi_run: bool = False
+        # --child: trace a process started by the target instead of the target itself
+        self.child_name: str | None = None
+        self.child_session: frida.core.Session | None = None
+        # fork()ed copies watched until they exec() (Linux/macOS launchers)
+        self.gating_sessions: list = []
+        self.agent_src: str = ""
         super().__init__(await_ctrl_c)
 
     @property
@@ -77,27 +84,102 @@ class TraceApplication(ConsoleApplication):
             action="store_true",
             help="trace every call (one file per call) instead of only the first one",
         )
+        parser.add_argument(
+            "--child",
+            metavar="NAME",
+            help="trace the process NAME started by the target (e.g. a launcher), caught "
+            "suspended before it runs; the target itself is not traced",
+        )
+        parser.add_argument(
+            "--cwd",
+            metavar="DIR",
+            help="working directory of the spawned process (-f)",
+        )
 
     def _initialize(self, parser, options, args):
         self.traced_modules = options.traced_module
         self.start_spec = options.start
         self.multi_run = options.multi_run
+        self.child_name = options.child
+        if options.cwd:
+            # frida-tools passes --aux options to spawn(): cwd is one of them
+            self._aux = [*(self._aux or []), f"cwd=(string){options.cwd}"]
 
     def _needs_target(self):
         return True
 
     def _start(self):
-        process_name = self._device.get_process_by_pid(self._target_pid).name
-        self.trace_prefix = f"{process_name}_{int(time.time())}"
         os.makedirs(TRACES_DIR, exist_ok=True)
 
         try:
-            agent_src = self.compile_js_agent()
+            self.agent_src = self.compile_js_agent()
         except frida.InvalidArgumentError:
             self.fail_and_exit("Cannot compile agent.ts")
             return
 
-        self.script = self._session.create_script(agent_src)
+        if self.child_name:
+            self.wait_for_child()
+            return
+
+        process_name = self._device.get_process_by_pid(self._target_pid).name
+        if not self.instrument(self._session, process_name):
+            return
+
+        # resume the process if it was spawned suspended (frida_tool -f)
+        self._resume()
+        self._update_status("Tracing... CTRL+C to stop")
+
+    # ---------- --child: catch a process started by the target ----------
+    def wait_for_child(self):
+        """Child gating on the target: every process it starts is held suspended"""
+        self._device.on("child-added", lambda child: self._reactor.schedule(lambda: self.on_child(child)))
+        self._session.enable_child_gating()
+        self._resume()
+        self._update_status(f"Waiting for the target to start {self.child_name}... CTRL+C to stop")
+
+    def child_matches(self, child) -> bool:
+        path = child.path or child.identifier or ""
+        name = re.split(r"[\\/]", path)[-1].lower()
+        wanted = self.child_name.lower()
+        return name == wanted or os.path.splitext(name)[0] == wanted
+
+    def on_child(self, child):
+        path = child.path or child.identifier or "?"
+        if self.child_session is None and child.origin == "fork" and not self.child_matches(child):
+            # a copy of the launcher that will probably exec() the target: watch it too
+            try:
+                session = self._device.attach(child.pid, realm=self._realm)
+                session.enable_child_gating()
+                self.gating_sessions.append(session)
+            except frida.InvalidOperationError:
+                pass
+            self._device.resume(child.pid)
+            return
+        if self.child_session is not None or not self.child_matches(child):
+            self._print(f"Ignoring child {path} (PID {child.pid})")
+            self._device.resume(child.pid)
+            return
+
+        self._print(f"Caught child {path} (PID {child.pid})")
+        try:
+            self.child_session = self._device.attach(child.pid, realm=self._realm)
+            name = re.split(r"[\\/]", path)[-1]
+            if self.instrument(self.child_session, name):
+                self._update_status(f"Tracing {name}... CTRL+C to stop")
+        finally:
+            # let the parent go on starting other processes untouched
+            for session in [self._session, *self.gating_sessions]:
+                try:
+                    session.disable_child_gating()
+                except frida.InvalidOperationError:
+                    pass
+            self._device.resume(child.pid)
+
+    # ---------- tracing a session ----------
+    def instrument(self, session, process_name: str) -> bool:
+        """Loads the agent in `session` and starts tracing, False on failure"""
+        self.trace_prefix = f"{process_name}_{int(time.time())}"
+        self.script = session.create_script(self.agent_src)
         # Add frida_tools --debug support
         self._on_script_created(self.script)
         self.script.on("message", self.on_message)
@@ -106,7 +188,7 @@ class TraceApplication(ConsoleApplication):
         arch = self.agent.arch()
         if arch not in SUPPORTED_ARCHS:
             self.fail_and_exit(f"Process architecture {arch} is not supported")
-            return
+            return False
 
         try:
             self.agent.trace(
@@ -117,11 +199,8 @@ class TraceApplication(ConsoleApplication):
             )
         except frida.RPCException as exc:
             self.fail_and_exit(f"Cannot start tracing: {str(exc).splitlines()[0]}")
-            return
-
-        # resume the process if it was spawned suspended (frida_tool -f)
-        self._resume()
-        self._update_status("Tracing... CTRL+C to stop")
+            return False
+        return True
 
     def compile_js_agent(self) -> str:
         def on_compiler_diagnostics(diagnostics: list[dict]):
@@ -153,6 +232,12 @@ class TraceApplication(ConsoleApplication):
             pass  # process already gone
 
         self.script = None
+        if self.child_session is not None:
+            try:
+                self.child_session.detach()
+            except frida.InvalidOperationError:
+                pass
+            self.child_session = None
 
     def build_trace_path(self, tid: int, call: int) -> str:
         filename = f"{self.trace_prefix}_{tid}_{call}.trace"

@@ -15,6 +15,7 @@ import __main__
 
 from . import theme
 from .calltree_widget import CalltreeWidget
+from .graph_view import GraphWidget
 from .memory_widget import MemoryWidget
 from .program_info import ensure_calltree
 from .qt import QtWidgets, twidget_to_qwidget
@@ -24,6 +25,7 @@ from .qt.QtWidgets import QFileDialog
 from .register_widget import RegistersWidget
 from .search_matches_widget import SearchMatchesWidget
 from .session import Session
+from .story_view import StoryWidget
 from .tasks import run_in_wait_box
 from .timeline_widget import TimelineDock, TimelineWidget
 from .trace_widget import TraceWidget
@@ -282,6 +284,8 @@ class FrinetIDAPlugin(ida_idaapi.plugin_t):
     trace_window: DockableWindow | None
     registers: DockableWindow | None
     calltree: DockableWindow | None
+    story: DockableWindow | None
+    graph: DockableWindow | None
     memory_views: dict[int, DockableWindow]
     last_memory_view_id: int | None
     search_windows: list[DockableWindow]
@@ -302,6 +306,8 @@ class FrinetIDAPlugin(ida_idaapi.plugin_t):
         self.trace_window = None
         self.registers = None
         self.calltree = None
+        self.story = None
+        self.graph = None
         self.memory_views = {}
         self.last_memory_view_id = None
         self.search_windows = []
@@ -345,6 +351,22 @@ class FrinetIDAPlugin(ida_idaapi.plugin_t):
                 label="Call tree",
                 callback=self.show_calltree,
                 tooltip="Show the call tree of the trace",
+                menu_paths=(VIEW_MENU_PATH,),
+                enabled=has_trace,
+            ),
+            Action(
+                action_id="frinet:story",
+                label="Story",
+                callback=self.show_story,
+                tooltip="Show the story of the trace: what the traced function did, with links to the times",
+                menu_paths=(VIEW_MENU_PATH,),
+                enabled=has_trace,
+            ),
+            Action(
+                action_id="frinet:graph",
+                label="Call graph",
+                callback=self.show_graph,
+                tooltip="Show the flame chart and the call graph of the trace",
                 menu_paths=(VIEW_MENU_PATH,),
                 enabled=has_trace,
             ),
@@ -543,6 +565,8 @@ class FrinetIDAPlugin(ida_idaapi.plugin_t):
             self.trace_window,
             self.registers,
             self.calltree,
+            self.story,
+            self.graph,
             *self.memory_views.values(),
             *self.search_windows,
         ]
@@ -552,6 +576,8 @@ class FrinetIDAPlugin(ida_idaapi.plugin_t):
         self.trace_window = None
         self.registers = None
         self.calltree = None
+        self.story = None
+        self.graph = None
         self.memory_views = {}
         self.last_memory_view_id = None
         self.search_windows = []
@@ -610,6 +636,30 @@ class FrinetIDAPlugin(ida_idaapi.plugin_t):
         self.calltree = DockableWindow("Call tree", self._widget(CalltreeWidget))
         self.calltree.set_dock_position("Registers", ida_kernwin.DP_BOTTOM)
         self._show(self.calltree)
+
+    def show_story(self) -> None:
+        if self.session is None:
+            return
+        if self.story is not None and self.story.visible:
+            self.story.activate()
+            return
+        self.story = DockableWindow("Story", self._widget(StoryWidget))
+        self.story.set_dock_position("IDA View-A", ida_kernwin.DP_TAB)
+        self._show(self.story)
+
+    def show_graph(self) -> None:
+        if self.session is None:
+            return
+        if self.graph is not None and self.graph.visible:
+            self.graph.activate()
+            return
+        self.graph = DockableWindow("Call graph", self._widget(GraphWidget))
+        if self.memory_views:
+            last = sorted(self.memory_views)[-1]
+            self.graph.set_dock_position(f"Memory {last}", ida_kernwin.DP_TAB)
+        else:
+            self.graph.set_dock_position("Output window", ida_kernwin.DP_TAB | ida_kernwin.DP_BEFORE)
+        self._show(self.graph)
 
     def memory_view_ids(self) -> list[int]:
         """Ids of the open memory views, the window of the view N is "Memory N" """

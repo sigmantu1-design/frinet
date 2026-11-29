@@ -8,6 +8,7 @@ Stalker, `tracer.py` writes the trace files in `traces/`.
 pip install frida frida-tools
 python3 tracer.py -t ls -s 'ls!0x4c00' -f /bin/ls     # spawn
 python3 tracer.py -t libfoo.so -s foo_init -p 1234     # attach
+python3 tracer.py --child target.exe -t target.exe -s 'target.exe!0x1000' -f launcher.exe   # child
 frinet index traces/ls_<timestamp>_<tid>_0.trace ls.db
 ```
 
@@ -16,8 +17,11 @@ frinet index traces/ls_<timestamp>_<tid>_0.trace ls.db
 | `--start START`          | `symbol`, `module!symbol`, `module!0xoffset` or `0xabsolute`       |
 | `--traced-module MODULE` | Only trace this module, repeat for several (default: every module) |
 | `--multi-run`            | Trace every call (one file per call) instead of only the first one |
+| `--child NAME`           | Trace the process `NAME` that the target starts (a launcher, an IDE runner, a service host), caught suspended before it runs. The target itself is not traced |
+| `--cwd DIR`              | Working directory of the spawned process (`-f`)                    |
 
-Plus the usual Frida target options (`-f`, `-p`, `-n`, `-U`, `-D`...).
+Plus the usual Frida target options (`-f`, `-p`, `-n`, `-U`, `-D`...). Arguments for the spawned
+program go after `--`: `-f /bin/sh -- -c "..."`.
 
 ## Limitations
 

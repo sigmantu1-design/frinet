@@ -1,5 +1,10 @@
 # Frinet
 
+> **This fork** ([sigmantu1-design/frinet](https://github.com/sigmantu1-design/frinet)) is
+> [synacktiv/frinet](https://github.com/synacktiv/frinet) 2.1.0 plus a Windows indexing fix
+> (`os error 1224`), tracer options `--child` and `--cwd`, and **Story** and **Call graph**
+> windows in IDA. **On Windows, start with the [beginner's guide](docs/WINDOWS.md).**
+
 ![Frinet](screenshots/overview.png)
 
 By combining Frida with an enhanced version of Tenet, Frinet eases the study of large programs,

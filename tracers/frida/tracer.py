@@ -10,7 +10,8 @@ from frida_tools.cli_formatting import format_diagnostic
 
 ASSETS_DIR = os.path.dirname(os.path.abspath(__file__))
 TRACES_DIR = os.path.join(ASSETS_DIR, "traces")
-SUPPORTED_ARCHS = ("x64", "arm64")
+# Frida architecture name -> C file of the tracer
+ARCH_SOURCES = {"x64": "x64.c", "arm64": "arm64.c", "ia32": "x86.c"}
 
 
 class AgentExports(typing.Protocol):
@@ -124,7 +125,7 @@ class TraceApplication(ConsoleApplication):
         self.script.load()
 
         arch = self.agent.arch()
-        if arch not in SUPPORTED_ARCHS:
+        if arch not in ARCH_SOURCES:
             self.fail_and_exit(f"Process architecture {arch} is not supported")
             return
 
@@ -133,7 +134,7 @@ class TraceApplication(ConsoleApplication):
                 self.traced_modules,
                 self.start_spec,
                 not self.multi_run,
-                bundle_multiple_c_files(f"{arch}.c", "common.c"),
+                bundle_multiple_c_files(ARCH_SOURCES[arch], "common.c"),
                 self.no_mem,
                 self.end_spec,
             )

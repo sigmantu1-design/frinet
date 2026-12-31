@@ -1,7 +1,7 @@
 # Frida tracer
 
 Traces a function of a live process with Frida's Stalker, until it returns. The per-instruction work
-is done in a CModule (`common.c` plus `x64.c` or `arm64.c`), the agent (`agent.js`) starts and stops
+is done in a CModule (`common.c` plus `x64.c`, `x86.c` or `arm64.c`), the agent (`agent.js`) starts and stops
 Stalker, `tracer.py` writes the trace files in `traces/`.
 
 ```bash
@@ -27,3 +27,5 @@ Plus the usual Frida target options (`-f`, `-p`, `-n`, `-U`, `-D`...).
   trampoline (16 bytes on arm64). Their effect shows in the registers of the first step.
 - x64: the `xmm` registers are not recorded, and the memory accesses of a few instructions are
   approximated (see the `TODO`s in `x64.c`).
+- x86 (32-bit): same as x64, and the accesses through a segment register (`fs:` on Windows,
+  `gs:` on Linux) are not recorded (see the `TODO`s in `x86.c`).

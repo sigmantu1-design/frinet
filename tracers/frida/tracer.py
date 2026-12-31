@@ -22,6 +22,7 @@ class AgentExports(typing.Protocol):
         start_spec: str,
         oneshot: bool,
         c_src: str,
+        no_mem: bool = False,
     ) -> None: ...
     def end(self) -> None: ...
 
@@ -49,6 +50,7 @@ class TraceApplication(ConsoleApplication):
         self.traced_modules: list[str] | None = None
         self.start_spec: str = ""
         self.multi_run: bool = False
+        self.no_mem: bool = False
         # --child: trace a process started by the target instead of the target itself
         self.child_name: str | None = None
         self.child_session: frida.core.Session | None = None
@@ -85,6 +87,14 @@ class TraceApplication(ConsoleApplication):
             help="trace every call (one file per call) instead of only the first one",
         )
         parser.add_argument(
+            "--no-mem",
+            "--nomem",
+            dest="no_mem",
+            action="store_true",
+            help="do not record the memory accesses: smaller traces and indexes, the registers and "
+            "the instruction path are kept",
+        )
+        parser.add_argument(
             "--child",
             metavar="NAME",
             help="trace the process NAME started by the target (e.g. a launcher), caught "
@@ -100,6 +110,7 @@ class TraceApplication(ConsoleApplication):
         self.traced_modules = options.traced_module
         self.start_spec = options.start
         self.multi_run = options.multi_run
+        self.no_mem = options.no_mem
         self.child_name = options.child
         if options.cwd:
             # frida-tools passes --aux options to spawn(): cwd is one of them
@@ -196,6 +207,7 @@ class TraceApplication(ConsoleApplication):
                 self.start_spec,
                 not self.multi_run,
                 bundle_multiple_c_files(f"{arch}.c", "common.c"),
+                self.no_mem,
             )
         except frida.RPCException as exc:
             self.fail_and_exit(f"Cannot start tracing: {str(exc).splitlines()[0]}")

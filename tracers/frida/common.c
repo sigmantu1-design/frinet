@@ -43,6 +43,7 @@ struct state {
     GString *trace;
     guint8 last_regs[REG_COUNT][REG_SIZE_MAX];  /* last emitted value of each register */
     gboolean regs_emitted;          /* FALSE until the first step */
+    gboolean no_mem;                /* the memory accesses are not recorded */
 };
 
 
@@ -53,6 +54,7 @@ struct state * new_state(guint tid, guint call, const guint64 *ranges, guint n_r
 void stop(struct state *state);
 void flush(struct state *state);
 void finish(struct state *state);
+void set_no_mem(struct state *state, gboolean no_mem);
 const gchar * trace_registers(void);
 void transform(GumStalkerIterator *iterator, GumStalkerOutput *output, gpointer user_data);
 
@@ -205,6 +207,10 @@ void finish(struct state *state) {
     flush(state);
 }
 
+void set_no_mem(struct state *state, gboolean no_mem) {
+    state->no_mem = no_mem;
+}
+
 const gchar * trace_registers(void) {
     return TRACE_REGISTERS;
 }
@@ -229,7 +235,7 @@ void transform(GumStalkerIterator *iterator, GumStalkerOutput *output, gpointer 
             struct ctx_insn *ctx_insn = g_malloc(sizeof(struct ctx_insn));
 
             ctx_insn->state = state;
-            ctx_insn->n_mems = decode_mems(insn, ctx_insn->mems);
+            ctx_insn->n_mems = state->no_mem ? 0 : decode_mems(insn, ctx_insn->mems);
 
             gum_stalker_iterator_put_callout(iterator, on_insn, ctx_insn, g_free);
         }

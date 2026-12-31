@@ -7,6 +7,7 @@ type Tracer = {
     finish: NativeFunction<void, [NativePointer]>;
     stop: NativeFunction<void, [NativePointer]>;
     flush: NativeFunction<void, [NativePointer]>;
+    set_no_mem: NativeFunction<void, [NativePointer, number]>;
     registers: string;
 };
 
@@ -115,6 +116,7 @@ function loadTracer(c_src: string): Tracer {
         finish: new NativeFunction(c_module.finish, 'void', ['pointer']),
         stop: new NativeFunction(c_module.stop, 'void', ['pointer']),
         flush: new NativeFunction(c_module.flush, 'void', ['pointer']),
+        set_no_mem: new NativeFunction(c_module.set_no_mem, 'void', ['pointer', 'int']),
         registers: new NativeFunction(c_module.trace_registers, 'pointer', [])().readCString(),
     };
 }
@@ -140,12 +142,16 @@ function endAllTraces() {
     }
 }
 
-function trace(traced_modules: string[] | null, start_spec: string, oneshot: boolean, c_src: string) {
+function trace(traced_modules: string[] | null, start_spec: string, oneshot: boolean, c_src: string,
+               no_mem: boolean = false) {
     const start_address = resolveAddressSpec(start_spec);
 
     const traced_names = excludeUntracedModules(traced_modules);
 
     console.log(`Starting at ${DebugSymbol.fromAddress(start_address)}`);
+    if (no_mem) {
+        console.log('Memory accesses are not recorded (--no-mem)');
+    }
 
     tracer = loadTracer(c_src);
 
@@ -178,6 +184,7 @@ function trace(traced_modules: string[] | null, start_spec: string, oneshot: boo
             const process_modules = Process.enumerateModules();
             const ranges = allocTracedRanges(process_modules, traced_names);
             const state = tracer.new_state(tid, this.call, ranges.pointer, ranges.count);
+            tracer.set_no_mem(state, no_mem ? 1 : 0);
             range_arrays.push(ranges);
 
             // List current active modules for the trace header

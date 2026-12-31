@@ -21,6 +21,7 @@ class AgentExports(typing.Protocol):
         start_spec: str,
         oneshot: bool,
         c_src: str,
+        no_mem: bool = False,
     ) -> None: ...
     def end(self) -> None: ...
 
@@ -48,6 +49,7 @@ class TraceApplication(ConsoleApplication):
         self.traced_modules: list[str] | None = None
         self.start_spec: str = ""
         self.multi_run: bool = False
+        self.no_mem: bool = False
         super().__init__(await_ctrl_c)
 
     @property
@@ -77,11 +79,20 @@ class TraceApplication(ConsoleApplication):
             action="store_true",
             help="trace every call (one file per call) instead of only the first one",
         )
+        parser.add_argument(
+            "--no-mem",
+            "--nomem",
+            dest="no_mem",
+            action="store_true",
+            help="do not record the memory accesses: smaller traces and indexes, the registers and "
+            "the instruction path are kept",
+        )
 
     def _initialize(self, parser, options, args):
         self.traced_modules = options.traced_module
         self.start_spec = options.start
         self.multi_run = options.multi_run
+        self.no_mem = options.no_mem
 
     def _needs_target(self):
         return True
@@ -114,6 +125,7 @@ class TraceApplication(ConsoleApplication):
                 self.start_spec,
                 not self.multi_run,
                 bundle_multiple_c_files(f"{arch}.c", "common.c"),
+                self.no_mem,
             )
         except frida.RPCException as exc:
             self.fail_and_exit(f"Cannot start tracing: {str(exc).splitlines()[0]}")

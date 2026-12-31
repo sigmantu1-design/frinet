@@ -44,10 +44,13 @@ struct state {
     guint8 last_regs[REG_COUNT][REG_SIZE_MAX];  /* last emitted value of each register */
     gboolean regs_emitted;          /* FALSE until the first step */
     gboolean no_mem;                /* the memory accesses are not recorded */
+    gboolean has_end;               /* the trace ends when the PC reaches end_pc */
+    guint64 end_pc;
 };
 
 
 extern void send(guint tid, guint call, const gchar *data, guint len);
+extern void on_end(guint tid, guint call);
 
 
 struct state * new_state(guint tid, guint call, const guint64 *ranges, guint n_ranges);
@@ -55,6 +58,7 @@ void stop(struct state *state);
 void flush(struct state *state);
 void finish(struct state *state);
 void set_no_mem(struct state *state, gboolean no_mem);
+void set_end(struct state *state, guint64 end_pc);
 const gchar * trace_registers(void);
 void transform(GumStalkerIterator *iterator, GumStalkerOutput *output, gpointer user_data);
 
@@ -152,6 +156,16 @@ static void on_insn(GumCpuContext *cpu_ctx, gpointer user_data) {
         emit_last_insn(state);
     }
 
+    /* end phase: the instruction at end_pc is not traced */
+
+    if (state->has_end && ctx_reg_read(cpu_ctx, REG_PC) == state->end_pc) {
+        last_ctx_trace->init = FALSE;
+        state->stopped = TRUE;
+        flush(state);
+        on_end(state->tid, state->call);
+        return;
+    }
+
     /* trace context phase */
 
     last_ctx_trace->pc = ctx_reg_read(cpu_ctx, REG_PC);
@@ -209,6 +223,11 @@ void finish(struct state *state) {
 
 void set_no_mem(struct state *state, gboolean no_mem) {
     state->no_mem = no_mem;
+}
+
+void set_end(struct state *state, guint64 end_pc) {
+    state->has_end = TRUE;
+    state->end_pc = end_pc;
 }
 
 const gchar * trace_registers(void) {

@@ -23,6 +23,7 @@ class AgentExports(typing.Protocol):
         oneshot: bool,
         c_src: str,
         no_mem: bool = False,
+        end_spec: str | None = None,
     ) -> None: ...
     def end(self) -> None: ...
 
@@ -51,6 +52,7 @@ class TraceApplication(ConsoleApplication):
         self.start_spec: str = ""
         self.multi_run: bool = False
         self.no_mem: bool = False
+        self.end_spec: str | None = None
         # --child: trace a process started by the target instead of the target itself
         self.child_name: str | None = None
         self.child_session: frida.core.Session | None = None
@@ -79,6 +81,12 @@ class TraceApplication(ConsoleApplication):
             "--start",
             required=True,
             help="function triggering the trace, until it returns: symbol, module!symbol, module!0xoffset or 0xabsolute",
+        )
+        parser.add_argument(
+            "-e",
+            "--end",
+            help="end the trace when this instruction is reached instead of at the return of START "
+            "(same forms as --start, the instruction itself is not traced)",
         )
         parser.add_argument(
             "-m",
@@ -111,6 +119,7 @@ class TraceApplication(ConsoleApplication):
         self.start_spec = options.start
         self.multi_run = options.multi_run
         self.no_mem = options.no_mem
+        self.end_spec = options.end
         self.child_name = options.child
         if options.cwd:
             # frida-tools passes --aux options to spawn(): cwd is one of them
@@ -208,6 +217,7 @@ class TraceApplication(ConsoleApplication):
                 not self.multi_run,
                 bundle_multiple_c_files(f"{arch}.c", "common.c"),
                 self.no_mem,
+                self.end_spec,
             )
         except frida.RPCException as exc:
             self.fail_and_exit(f"Cannot start tracing: {str(exc).splitlines()[0]}")

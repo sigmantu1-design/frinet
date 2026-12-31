@@ -8,6 +8,7 @@ type Tracer = {
     stop: NativeFunction<void, [NativePointer]>;
     flush: NativeFunction<void, [NativePointer]>;
     set_no_mem: NativeFunction<void, [NativePointer, number]>;
+    set_end: NativeFunction<void, [NativePointer, UInt64]>;
     registers: string;
 };
 
@@ -102,11 +103,17 @@ function resolveAddressSpec(spec: string): NativePointer {
 
 }
 
+// Called by the C module on the traced thread when it reaches the --end address
+let on_end_reached: (tid: ThreadId, call: number) => void = () => {};
+
 function loadTracer(c_src: string): Tracer {
     const c_module = new CModule(c_src, {
         send: new NativeCallback((tid, call, data, len) => {
             send({id: 'trace', tid, call}, data.readByteArray(len));
         }, 'void', ['uint', 'uint', 'pointer', 'uint']),
+        on_end: new NativeCallback((tid, call) => {
+            on_end_reached(tid, call);
+        }, 'void', ['uint', 'uint']),
     });
 
     return {
@@ -117,6 +124,7 @@ function loadTracer(c_src: string): Tracer {
         stop: new NativeFunction(c_module.stop, 'void', ['pointer']),
         flush: new NativeFunction(c_module.flush, 'void', ['pointer']),
         set_no_mem: new NativeFunction(c_module.set_no_mem, 'void', ['pointer', 'int']),
+        set_end: new NativeFunction(c_module.set_end, 'void', ['pointer', 'uint64']),
         registers: new NativeFunction(c_module.trace_registers, 'pointer', [])().readCString(),
     };
 }
@@ -143,14 +151,23 @@ function endAllTraces() {
 }
 
 function trace(traced_modules: string[] | null, start_spec: string, oneshot: boolean, c_src: string,
-               no_mem: boolean = false) {
+               no_mem: boolean = false,
+               end_spec: string | null = null) {
     const start_address = resolveAddressSpec(start_spec);
+    const end_address = end_spec === null ? null : resolveAddressSpec(end_spec);
 
     const traced_names = excludeUntracedModules(traced_modules);
 
     console.log(`Starting at ${DebugSymbol.fromAddress(start_address)}`);
     if (no_mem) {
         console.log('Memory accesses are not recorded (--no-mem)');
+    }
+    if (end_address !== null) {
+        const end_module = Process.findModuleByAddress(end_address);
+        if (traced_names !== null && (end_module === null || !traced_names.has(end_module.name))) {
+            throw new Error(`the end address ${DebugSymbol.fromAddress(end_address)} is not in a traced module`);
+        }
+        console.log(`Ending at ${DebugSymbol.fromAddress(end_address)} instead of the return`);
     }
 
     tracer = loadTracer(c_src);
@@ -169,7 +186,23 @@ function trace(traced_modules: string[] | null, start_spec: string, oneshot: boo
     });
 
     let next_call = 0;
-    const hook = Interceptor.attach(start_address, {
+    let hook: InvocationListener;
+
+    on_end_reached = (tid, call) => {
+        if (traced_threads.get(tid)?.call !== call) {
+            return;
+        }
+        console.log(`Reached the end address (thread ${tid}, call ${call})`);
+        // on the traced thread, inside its Stalker callout: Stalker stops following it lazily
+        Stalker.unfollow(tid);
+        endTrace(tid);
+        if (oneshot) {
+            hook.detach();
+        }
+        setImmediate(() => Stalker.garbageCollect());
+    };
+
+    hook = Interceptor.attach(start_address, {
         onEnter() {
             const tid = Process.getCurrentThreadId();
             const is_thread_traced = traced_threads.has(tid);
@@ -185,6 +218,9 @@ function trace(traced_modules: string[] | null, start_spec: string, oneshot: boo
             const ranges = allocTracedRanges(process_modules, traced_names);
             const state = tracer.new_state(tid, this.call, ranges.pointer, ranges.count);
             tracer.set_no_mem(state, no_mem ? 1 : 0);
+            if (end_address !== null) {
+                tracer.set_end(state, uint64(end_address.toString()));
+            }
             range_arrays.push(ranges);
 
             // List current active modules for the trace header

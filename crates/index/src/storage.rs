@@ -78,12 +78,8 @@ impl StorageBackend for FileStorage {
     }
 
     fn truncate(&mut self, size: usize) {
-        // Windows refuses to resize a file while a view of it is mapped
-        // (os error 1224, ERROR_USER_MAPPED_FILE): flush and unmap first.
-        if let Some(mmap) = self.mmap.take() {
-            mmap.flush().unwrap();
-            drop(mmap);
-        }
+        // Close the mmap before truncate (required on Windows)
+        self.mmap = None;
         self.file.set_len(size as _).unwrap();
     }
 }

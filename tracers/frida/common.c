@@ -9,6 +9,9 @@
 
 
 #define TRACE_FLUSH_SIZE        (1 << 20)
+#ifndef PC_SIZE
+#define PC_SIZE                 8
+#endif
 #define REG_SIZE_MAX            16
 
 /* FRINET-TRACE binary stream tags (see crates/index/src/parser/file.rs) */
@@ -63,7 +66,7 @@ const gchar * trace_registers(void);
 void transform(GumStalkerIterator *iterator, GumStalkerOutput *output, gpointer user_data);
 
 
-/* values are emitted raw: the host is little-endian (x64/arm64) */
+/* values are emitted raw: the host is little-endian (x64/arm64/x86) */
 static inline void emit_step(struct state *state) {
     g_string_append_c(state->trace, TAG_STEP);
 }
@@ -111,7 +114,7 @@ static guint8 mem_tag(cs_ac_type ac) {
 static void emit_regs(struct state *state, const GumCpuContext *cpu_ctx, guint64 pc) {
     gint idx;
 
-    emit_reg(state, REG_PC, (const guint8 *)&pc, sizeof(pc));
+    emit_reg(state, REG_PC, (const guint8 *)&pc, PC_SIZE);
 
     for (idx = REG_PC + 1; idx < REG_COUNT; ++idx) {
         guint8 value[REG_SIZE_MAX];
@@ -132,7 +135,7 @@ static void emit_last_insn(struct state *state) {
     for (i = 0; i < last_ctx_insn->n_mems; ++i) {
         const struct ctx_insn_mem *mem = &last_ctx_insn->mems[i];
 
-        emit_mem(state, mem_tag(mem->ac), (guint64)mem->ptr, mem->ptr, mem->size);
+        emit_mem(state, mem_tag(mem->ac), (guint64)(gsize)mem->ptr, mem->ptr, mem->size);
     }
 
     emit_step(state);
@@ -214,7 +217,7 @@ void flush(struct state *state) {
 void finish(struct state *state) {
     stop(state);
     if (state->last_ctx_trace.init) {
-        emit_reg(state, REG_PC, (const guint8 *)&state->last_ctx_trace.pc, sizeof(state->last_ctx_trace.pc));
+        emit_reg(state, REG_PC, (const guint8 *)&state->last_ctx_trace.pc, PC_SIZE);
         emit_last_insn(state);
         state->last_ctx_trace.init = FALSE;
     }
